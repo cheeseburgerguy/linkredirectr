@@ -176,7 +176,7 @@
           reportedThisLoad = true;
           isSending = false;
           lockReportButton("reported");
-          emailStatusEl.textContent = "report sent (refresh page to report again)";
+          emailStatusEl.textContent = "report sent";
           emailStatusEl.className = "text-xs font-mono text-emerald-400 mb-5";
         } catch (_) {
           clearTimeout(timer);
