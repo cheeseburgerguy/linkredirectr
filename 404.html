@@ -61,7 +61,6 @@
     (function () {
       const ALERT_EMAIL = "vince_yang702@ahschools.us";
       const isPreview = window.location.protocol === "blob:" || window.location.protocol === "file:";
-      const memoryReported = new Set();
 
       function buildUrl(fileOrPath, paramsObj) {
         const query = paramsObj ? new URLSearchParams(paramsObj).toString() : "";
@@ -78,25 +77,25 @@
         window.location.replace(url);
       }
 
-      function hasAlreadyReported(key) {
-        if (memoryReported.has(key)) return true;
+      function getOrCreateVisitorId() {
+        const storageKey = "linkdirectr_visitor_id";
         try {
-          if (localStorage.getItem(key) === "1") return true;
+          const existing = localStorage.getItem(storageKey);
+          if (existing) return existing;
         } catch (_) {}
-        try {
-          if (sessionStorage.getItem(key) === "1") return true;
-        } catch (_) {}
-        return false;
-      }
 
-      function markReported(key) {
-        memoryReported.add(key);
+        let newId = "";
+        if (window.crypto && typeof window.crypto.randomUUID === "function") {
+          newId = "usr_" + window.crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+        } else {
+          newId = "usr_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+        }
+
         try {
-          localStorage.setItem(key, "1");
+          localStorage.setItem(storageKey, newId);
         } catch (_) {}
-        try {
-          sessionStorage.setItem(key, "1");
-        } catch (_) {}
+
+        return newId;
       }
 
       const rawPath = window.location.pathname.replace(/\/+$/, "") || "/";
@@ -127,8 +126,9 @@
       homeBtn.href = buildUrl("/");
       card.classList.remove("hidden");
 
-      const reportKey = "reported_link_" + shortPath.toLowerCase();
+      const visitorId = getOrCreateVisitorId();
       let isSending = false;
+      let reportedThisLoad = false;
 
       function lockReportButton(label) {
         reportBtn.disabled = true;
@@ -136,10 +136,7 @@
       }
 
       async function sendManualReport() {
-        if (isSending || hasAlreadyReported(reportKey)) {
-          lockReportButton("reported");
-          return;
-        }
+        if (isSending || reportedThisLoad) return;
 
         isSending = true;
         lockReportButton("sending...");
@@ -148,9 +145,10 @@
         emailStatusEl.className = "text-xs font-mono text-slate-400 mb-5";
 
         const payload = {
-          _subject: "[broken link report] " + shortPath,
+          _subject: "[broken link report] " + shortPath + " (" + visitorId + ")",
           _template: "table",
           _captcha: "false",
+          reporter_id: visitorId,
           path: shortPath,
           target: targetUrl || "n/a",
           checked_from: window.location.origin,
@@ -175,9 +173,10 @@
 
           if (!res.ok) throw new Error("http " + res.status);
 
-          markReported(reportKey);
+          reportedThisLoad = true;
+          isSending = false;
           lockReportButton("reported");
-          emailStatusEl.textContent = "report sent";
+          emailStatusEl.textContent = "report sent (refresh page to report again)";
           emailStatusEl.className = "text-xs font-mono text-emerald-400 mb-5";
         } catch (_) {
           clearTimeout(timer);
@@ -190,9 +189,10 @@
               body: formData,
               keepalive: true
             });
-            markReported(reportKey);
+            reportedThisLoad = true;
+            isSending = false;
             lockReportButton("reported");
-            emailStatusEl.textContent = "report sent";
+            emailStatusEl.textContent = "report sent (refresh page to report again)";
             emailStatusEl.className = "text-xs font-mono text-emerald-400 mb-5";
           } catch (__) {
             isSending = false;
@@ -213,13 +213,6 @@
         brokenActionsEl.classList.add("flex");
         bypassWrapper.classList.remove("hidden");
         bypassLink.href = targetUrl;
-
-        if (hasAlreadyReported(reportKey)) {
-          lockReportButton("reported");
-          emailStatusEl.classList.remove("hidden");
-          emailStatusEl.textContent = "you already reported this link";
-          emailStatusEl.className = "text-xs font-mono text-emerald-400 mb-5";
-        }
 
         retryBtn.addEventListener("click", () => {
           safeNavigate(buildUrl("/loading.html", { path: shortPath }));
